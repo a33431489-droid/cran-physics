@@ -543,7 +543,7 @@ function computeCam(){
 }
 function P(x,y,z){
   const s = cam.s;
-  return { x: cam.cx + (x - z*0.42)*s, y: cam.gy - y*s - z*0.16*s, d:z };
+  return { x: cam.cx + (x - z*0.42)*s, y: cam.gy - y*s - z*0.16*s, z:z, d:z };
 }
 function poly(pts, fill, stroke){
   ctx.beginPath();
@@ -711,7 +711,7 @@ function drawCrane(){
   }
   // голова
   const apex = tp(P(0, Hh+9, 0));
-  box3(tp({x:0,y:Hh+1.2,z:0}), 3, 2.4, 3, state.scen==='port' ? '#1a4f7d' : '#b3810f');
+  box3(0, Hh+1.2, 0, 3, 2.4, 3, state.scen==='port' ? '#1a4f7d' : '#b3810f');
   // стрела (решётка) до rMax
   const jt = tp(P(u.x*M.rMax, Hh+2, u.z*M.rMax));
   const j0 = tp(P(0, Hh+2, 0));
@@ -736,7 +736,7 @@ function drawCrane(){
   const c0 = tp(P(0, Hh+2, 0));
   ctx.strokeStyle = col; ctx.lineWidth = Math.max(2, cam.s*0.2);
   ctx.beginPath(); ctx.moveTo(c0.x,c0.y); ctx.lineTo(cj.x,cj.y); ctx.stroke();
-  box3(tp(P(-u.x*M.Rcw, Hh+1, -u.z*M.Rcw)), 3.2, 3, 4.2, '#5c6470');
+  box3(-u.x*M.Rcw, Hh+1, -u.z*M.Rcw, 3.2, 3, 4.2, '#5c6470');
   ctx.fillStyle = '#39404b';
   const cwP = tp(P(-u.x*M.Rcw, Hh+1, -u.z*M.Rcw));
   ctx.font = 'bold ' + Math.max(9, cam.s*0.85) + 'px sans-serif';
@@ -749,14 +749,14 @@ function drawCrane(){
   const cje = tp(P(-u.x*(M.Rcw+4), Hh+2, -u.z*(M.Rcw+4)));
   ctx.beginPath(); ctx.moveTo(apex.x,apex.y); ctx.lineTo(cje.x,cje.y); ctx.stroke();
   // кабина
-  box3(tp(P(u.x*2.5, Hh-1.5, u.z*2.5)), 2, 2, 2, '#2c3b4e');
+  box3(u.x*2.5, Hh-1.5, u.z*2.5, 2, 2, 2, '#2c3b4e');
 }
 
 function drawTrolleyAndRope(){
   const u = jibDir();
   const tr = tipPoint({x:u.x*crane.r, y:M.H+2, z:u.z*crane.r});
   const trP = P(tr.x, tr.y, tr.z);
-  box3({x:trP.x,y:trP.y,z:trP.d}, 1.6, 1, 1.6, '#e8b21a');
+  box3(tr.x, tr.y, tr.z, 1.6, 1, 1.6, '#e8b21a');
   // грузовой трос
   const lp = P(load.x, load.y, load.z);
   const stress = params.strength>0 ? state.Tn/(params.strength*1000) : 0;
@@ -772,7 +772,7 @@ function drawTrolleyAndRope(){
       ctx.beginPath(); ctx.moveTo(trP.x,trP.y); ctx.lineTo(lp.x,lp.y); ctx.stroke();
     }
     // крюк
-    box3({x:lp.x,y:lp.y+0.4,z:lp.d}, 0.9, 0.8, 0.9, '#39404b');
+    box3(load.x, load.y+0.4, load.z, 0.9, 0.8, 0.9, '#39404b');
   } else {
     const sag = 2 + Math.sin(state.t*3)*0.3;
     const midP = P(tr.x, tr.y - sag, tr.z);
@@ -797,7 +797,7 @@ function drawCargo(c){
   ctx.translate(p.x, p.y);
   ctx.rotate(tilt);
   ctx.translate(-p.x, -p.y);
-  box3({x:p.x, y:p.y, z:p.d}, c.w*cam.s, c.h*cam.s, c.d, c.col);
+  box3(c.x, c.y, c.z, c.w, c.h, c.d, c.col);
   if(c.type === 'container'){
     ctx.strokeStyle = 'rgba(0,0,0,.3)'; ctx.lineWidth = 1;
     const ribN = Math.max(3, Math.round(c.w/1.2));
