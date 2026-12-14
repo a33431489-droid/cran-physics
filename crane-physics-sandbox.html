@@ -1,0 +1,1025 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Кран-симулятор — физическая песочница</title>
+<style>
+  html,body{margin:0;padding:0;overflow:hidden;background:#0b0e14;font-family:'Segoe UI',system-ui,sans-serif;color:#dfe6f0}
+  #cv{position:fixed;inset:0;display:block}
+  #panel{position:fixed;top:10px;right:10px;width:284px;max-height:calc(100vh - 20px);overflow-y:auto;
+    background:rgba(13,18,28,.92);border:1px solid #2a3548;border-radius:12px;padding:12px 14px;backdrop-filter:blur(6px);
+    box-shadow:0 6px 30px rgba(0,0,0,.5);z-index:5}
+  #panel h2{margin:0 0 6px;font-size:15px;letter-spacing:.4px;color:#ffd76a}
+  #panel h3{margin:12px 0 4px;font-size:11px;text-transform:uppercase;letter-spacing:1px;color:#7f92ad}
+  .row{display:flex;align-items:center;gap:8px;margin:5px 0}
+  .row label{flex:1 1 auto;font-size:12px;color:#b9c6d8;white-space:nowrap}
+  .row output{font-size:11px;color:#8fd0ff;min-width:52px;text-align:right;font-variant-numeric:tabular-nums}
+  input[type=range]{flex:1 1 100%;height:4px;accent-color:#ffb02e;cursor:pointer}
+  .chk{display:flex;align-items:center;gap:6px;font-size:12px;color:#b9c6d8;margin:3px 0;cursor:pointer}
+  .chk input{accent-color:#ffb02e}
+  .btns{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+  button{background:#223047;color:#e8eef7;border:1px solid #35486a;border-radius:8px;padding:6px 10px;font-size:12px;cursor:pointer}
+  button:hover{background:#2d405f}
+  button.warn{background:#5a2b22;border-color:#8a4633}
+  button.act{background:#1f4d33;border-color:#2f7a4f}
+  #hud{position:fixed;top:10px;left:10px;background:rgba(13,18,28,.85);border:1px solid #2a3548;border-radius:12px;
+    padding:10px 14px;font-size:12px;line-height:1.55;z-index:4;min-width:300px;font-variant-numeric:tabular-nums}
+  #hud b{color:#ffd76a;font-weight:600}
+  #status{display:inline-block;padding:1px 8px;border-radius:6px;font-weight:700;font-size:12px}
+  #help{position:fixed;left:10px;bottom:10px;background:rgba(13,18,28,.8);border:1px solid #2a3548;border-radius:10px;
+    padding:8px 12px;font-size:11px;color:#9fb0c6;line-height:1.6;z-index:4}
+  #help kbd{background:#223047;border:1px solid #35486a;border-radius:4px;padding:0 5px;font-size:10px;color:#ffd76a}
+  #toasts{position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:9;display:flex;flex-direction:column;gap:6px;align-items:center;pointer-events:none}
+  .toast{background:rgba(20,26,38,.94);border:1px solid #3a4a66;border-radius:10px;padding:8px 16px;font-size:14px;font-weight:600;
+    animation:tin .2s ease-out;box-shadow:0 4px 18px rgba(0,0,0,.5)}
+  @keyframes tin{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:none}}
+  #score{position:fixed;top:10px;left:50%;transform:translateX(-50%);margin-top:44px;font-size:13px;color:#8fd0ff;z-index:4;
+    background:rgba(13,18,28,.7);border-radius:8px;padding:3px 12px;border:1px solid #22304a}
+</style>
+</head>
+<body>
+<canvas id="cv"></canvas>
+
+<div id="hud">
+  <div>Режим: <span id="status">НОРМА</span> &nbsp;<b id="scenName"></b></div>
+  <div>Натяжение троса: <b id="tTens">0 кН</b> <span id="tTensP"></span></div>
+  <div>Отклонение троса: <b id="tAng">0°</b> &nbsp;Вылет: <b id="tRad">0 м</b></div>
+  <div>Высота крюка: <b id="tH">0 м</b> &nbsp;Масса на крюке: <b id="tM">0 т</b></div>
+  <div>Запас устойчивости: <b id="tSt">0%</b> <span id="tStBar"></span></div>
+  <div>Ветер: <b id="tWind">0 м/с</b> &nbsp;Время: <b id="tTime">×1</b></div>
+</div>
+<div id="score">Счёт аккуратной укладки: <b id="scoreV">0</b> &nbsp;|&nbsp; Уложено: <b id="placedV">0</b></div>
+<div id="toasts"></div>
+
+<div id="panel">
+  <h2>⚙ Пульт инженерных испытаний</h2>
+  <h3>Сцена</h3>
+  <div class="btns">
+    <button id="bTower" class="act">🏗 Башенный</button>
+    <button id="bPort">⚓ Портовый</button>
+  </div>
+  <h3>Механика крана</h3>
+  <div class="row"><label>Противовес</label><input type="range" id="sCw"><output id="oCw"></output></div>
+  <div class="row"><label>Длина троса</label><input type="range" id="sLen"><output id="oLen"></output></div>
+  <div class="row"><label>Прочность троса</label><input type="range" id="sStr" min="200" max="3000" step="10" value="900"><output id="oStr"></output></div>
+  <div class="row"><label>Упругость троса (EA)</label><input type="range" id="sEa" min="1" max="50" step="1" value="12"><output id="oEa"></output></div>
+  <div class="row"><label>Скорость приводов</label><input type="range" id="sDrv" min="0.2" max="2" step="0.05" value="1"><output id="oDrv"></output></div>
+  <h3>Среда и грузы</h3>
+  <div class="row"><label>Множитель массы грузов</label><input type="range" id="sMul" min="0.2" max="3" step="0.05" value="1"><output id="oMul"></output></div>
+  <div class="row"><label>Гравитация</label><input type="range" id="sG" min="1" max="20" step="0.1" value="9.81"><output id="oG"></output></div>
+  <div class="row"><label>Ветер</label><input type="range" id="sWind" min="-100" max="100" step="1" value="15"><output id="oWind"></output></div>
+  <div class="row"><label>Гашение раскачивания</label><input type="range" id="sSway" min="0" max="100" step="1" value="20"><output id="oSway"></output></div>
+  <h3>Визуализация</h3>
+  <label class="chk"><input type="checkbox" id="cVec" checked> Векторы сил (натяжение, вес, ветер)</label>
+  <label class="chk"><input type="checkbox" id="cCom" checked> Центр масс и момент опрокидывания</label>
+  <label class="chk"><input type="checkbox" id="cTrail" checked> След груза</label>
+  <div class="btns">
+    <button id="bSlow">🐌 Slow-mo (X)</button>
+    <button id="bGust">💨 Порыв ветра (V)</button>
+    <button id="bReset" class="warn">↺ Сброс сцены (R)</button>
+  </div>
+</div>
+
+<div id="help">
+  <kbd>A</kbd>/<kbd>D</kbd> поворот стрелы &nbsp; <kbd>W</kbd>/<kbd>S</kbd> тележка &nbsp; <kbd>↑</kbd>/<kbd>↓</kbd> лебёдка &nbsp;
+  <kbd>Space</kbd> захват/отцепление &nbsp; <kbd>Q</kbd> гашение колебаний &nbsp; <kbd>X</kbd> slow-mo &nbsp;
+  <kbd>V</kbd> порыв ветра &nbsp; <kbd>1</kbd>/<kbd>2</kbd> кран &nbsp; <kbd>R</kbd> сброс &nbsp; колесо мыши — лебёдка, ЛКМ-перетаскивание — поворот/тележка
+</div>
+
+<script>
+'use strict';
+// ============================== УТИЛИТЫ ==============================
+const cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+let W = 0, H = 0, DPR = 1;
+function resize(){
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  W = window.innerWidth; H = window.innerHeight;
+  cv.width = W * DPR; cv.height = H * DPR;
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+}
+window.addEventListener('resize', resize); resize();
+
+const clamp = (v,a,b)=> v<a?a:(v>b?b:v);
+const lerp = (a,b,t)=> a+(b-a)*t;
+const DEG = 180/Math.PI;
+
+// ============================== СЦЕНАРИИ ==============================
+const SCEN = {
+  tower: {
+    key:'tower', name:'Башенный кран · стройплощадка',
+    H:44, rMin:6, rMax:48, rDef:28, Ldef:20,
+    Rcw:8, cwMin:0, cwMax:40, cwDef:24, cwKg:1000, cwUnit:'т',
+    cap:8000, hookMass:400, Pmax:250000, cfStruct:900,
+    structKg:55000, baseE:2.5, jibSelfKg:4800,
+    strengthDef:900, windMax:22,
+    colMain:'#d8a013', colDark:'#8a650d',
+    zones:{
+      src:{name:'СКЛАД МАТЕРИАЛОВ', x1:30, x2:47, z1:3, z2:13, col:'rgba(80,150,255,.16)'},
+      tgt:{name:'ЗОНА МОНТАЖА', x1:24, x2:42, z1:-16, z2:-5, col:'rgba(90,230,140,.16)'}
+    },
+    deckY:0,
+    groundAt(x,z){ return 0; },
+    cargos:[
+      {label:'Бетонный блок 4т', mass:4000, w:2.4, h:1.4, d:1.4, frag:9,  area:3.4, col:'#9a8f80', type:'concrete'},
+      {label:'Бетонный блок 2.5т', mass:2500, w:1.8, h:1.1, d:1.1, frag:9,  area:2.2, col:'#a89c8c', type:'concrete'},
+      {label:'Стальная балка 2т', mass:2000, w:6,   h:0.35,d:0.35,frag:11, area:2.2, col:'#7d8a99', type:'beam'},
+      {label:'Паллета 0.6т', mass:600, w:1.5, h:1.1, d:1.2, frag:5,  area:1.7, col:'#b08850', type:'pallet'},
+      {label:'Хрупкий груз 1.2т', mass:1200, w:1.6, h:1.6, d:1.4, frag:3,  area:2.5, col:'#7fa7b8', type:'fragile'}
+    ],
+    layout:[
+      {ci:0, x:36, z:7, st:0}, {ci:0, x:36, z:7, st:1}, {ci:0, x:41, z:10, st:0},
+      {ci:1, x:44, z:5, st:0}, {ci:2, x:33, z:11, st:0}, {ci:2, x:33, z:11, st:1},
+      {ci:3, x:46, z:8, st:0}, {ci:4, x:39, z:4, st:0}
+    ]
+  },
+  port: {
+    key:'port', name:'Портовый кран · причал',
+    H:40, rMin:12, rMax:44, rDef:30, Ldef:22,
+    Rcw:13, cwMin:20, cwMax:280, cwDef:150, cwKg:1000, cwUnit:'т',
+    cap:45000, hookMass:1200, Pmax:900000, cfStruct:2200,
+    structKg:500000, baseE:5, jibSelfKg:34700,
+    strengthDef:2500, windMax:26,
+    colMain:'#2b7fc4', colDark:'#1a4f7d',
+    zones:{
+      src:{name:'ГРУЗОВОЙ ДВОР', x1:20, x2:38, z1:-12, z2:10, col:'rgba(80,150,255,.16)'},
+      tgt:{name:'ПАЛУБА СУДНА', x1:-46, x2:-24, z1:-5, z2:5, col:'rgba(90,230,140,.16)'}
+    },
+    deckY:3.5,
+    groundAt(x,z){
+      if(x > -51 && x < -17 && Math.abs(z) < 9) return 3.5;
+      return 0;
+    },
+    cargos:[
+      {label:'Контейнер 20\' 24т', mass:24000, w:6,  h:2.6, d:2.4, frag:13, area:16,  col:'#c46a2b', type:'container'},
+      {label:'Контейнер 40\' 32т', mass:32000, w:12, h:2.6, d:2.4, frag:13, area:30,  col:'#2f8f5b', type:'container'},
+      {label:'Стальной рулон 15т', mass:15000, w:2.6,h:2.2, d:2.2, frag:12, area:6,   col:'#8a94a2', type:'coil'},
+      {label:'Паллета 0.9т', mass:900,  w:1.6, h:1.2, d:1.3, frag:5,  area:1.9, col:'#b08850', type:'pallet'},
+      {label:'Хрупкий груз 5т', mass:5000, w:2.4, h:2.2, d:2.2, frag:3,  area:6.5, col:'#7fa7b8', type:'fragile'}
+    ],
+    layout:[
+      {ci:0, x:24, z:-4, st:0}, {ci:1, x:24, z:2, st:0}, {ci:1, x:24, z:2, st:1},
+      {ci:2, x:32, z:-7, st:0}, {ci:3, x:34, z:4, st:0}, {ci:3, x:34, z:4, st:1},
+      {ci:4, x:29, z:8, st:0}, {ci:0, x:29, z:-1, st:0}
+    ]
+  }
+};
+
+// ============================== СОСТОЯНИЕ ==============================
+let M = null;                 // активная машина (копия сценария)
+const crane = { a:0, aV:0, r:28, rV:0, L0:20, LV:0 };
+const load = { x:0, y:20, z:0, vx:0, vy:0, vz:0, cargo:null };
+const rope = { broken:false, restT:0 };
+const wind = { x:0, z:0 };
+const state = {
+  scen:'tower', t:0, slow:false, mode:'run', tipA:0, tipDir:1,
+  gust:0, score:0, placed:0, Tn:0, Tprev:null, tipU:{x:1,z:0},
+  trail:[], shards:[], status:'НОРМА', statusCol:'#57d977', margin:100
+};
+const params = {
+  cw:27, strength:900, ea:12, drive:1, mul:1, grav:9.81, windPct:15, sway:20,
+  vec:true, com:true, trail:true
+};
+let cargos = [];
+
+function effMass(){ return M.hookMass + (load.cargo ? load.cargo.mass * params.mul : 0); }
+function trolleyPos(){
+  const ux = Math.cos(crane.a), uz = Math.sin(crane.a);
+  return { x: ux*crane.r, y: M.H, z: uz*crane.r };
+}
+function jibDir(){ return { x: Math.cos(crane.a), z: Math.sin(crane.a) }; }
+
+function buildScene(key){
+  state.scen = key;
+  M = JSON.parse(JSON.stringify(SCEN[key]));
+  M.groundAt = SCEN[key].groundAt;
+  params.cw = M.cwDef; params.strength = M.strengthDef;
+  crane.a = 0; crane.aV = 0; crane.r = M.rDef; crane.rV = 0;
+  crane.L0 = M.Ldef; crane.LV = 0;
+  load.cargo = null; rope.broken = false; rope.restT = 0;
+  state.mode = 'run'; state.tipA = 0; state.t = 0; state.gust = 0;
+  state.score = 0; state.placed = 0; state.trail = []; state.shards = [];
+  state.Tprev = null; state.Tn = 0;
+  const tp = trolleyPos();
+  load.x = tp.x; load.y = tp.y - crane.L0; load.z = tp.z;
+  load.vx = load.vy = load.vz = 0;
+  cargos = M.layout.map(e => {
+    const c = M.cargos[e.ci];
+    const gy = M.groundAt(e.x, e.z);
+    return { ...c, x:e.x, y: gy + c.h/2 + e.st*(c.h + 0.04), z:e.z,
+             vx:0, vy:0, vz:0, st:'idle', scored:false };
+  });
+  // панель
+  const sCw = document.getElementById('sCw');
+  sCw.min = M.cwMin; sCw.max = M.cwMax; sCw.step = 1; sCw.value = M.cwDef;
+  document.getElementById('sLen').max = Math.round(M.H*0.95);
+  document.getElementById('sLen').value = crane.L0;
+  document.getElementById('sStr').value = params.strength;
+  document.getElementById('scenName').textContent = M.name;
+  document.getElementById('bTower').className = key==='tower' ? 'act' : '';
+  document.getElementById('bPort').className = key==='port' ? 'act' : '';
+  syncPanel();
+  toast(key==='tower' ? '🏗 Башенный кран: подавайте материалы в зону монтажа' : '⚓ Портовый кран: грузите контейнеры на судно', '#8fd0ff');
+}
+
+// ============================== ВВОД ==============================
+const key = {};
+window.addEventListener('keydown', e => {
+  const k = e.key.toLowerCase();
+  if(['arrowup','arrowdown','arrowleft','arrowright',' '].includes(k)) e.preventDefault();
+  if(key[k]) return;
+  key[k] = true;
+  if(k === ' ') grabRelease();
+  if(k === 'x') toggleSlow();
+  if(k === 'q'){ params.sway = params.sway > 50 ? 20 : 90; syncPanel(); toast(params.sway>50?'Гашение раскачивания: ВКЛ (усилено)':'Гашение раскачивания: обычное', '#8fd0ff'); }
+  if(k === 'r') buildScene(state.scen);
+  if(k === 'v') state.gust = (params.windPct>=0?1:-1) * M.windMax * 0.9, toast('💨 Порыв ветра!', '#ff9d5c');
+  if(k === '1') buildScene('tower');
+  if(k === '2') buildScene('port');
+});
+window.addEventListener('keyup', e => { key[e.key.toLowerCase()] = false; });
+window.addEventListener('wheel', e => {
+  crane.L0 = clamp(crane.L0 + Math.sign(e.deltaY)*0.6, 1, M.H*0.95);
+  document.getElementById('sLen').value = crane.L0;
+}, {passive:true});
+let dragging = false, dX0 = 0, dY0 = 0, a0 = 0, r0 = 0;
+cv.addEventListener('pointerdown', e => { dragging = true; dX0 = e.clientX; dY0 = e.clientY; a0 = crane.a; r0 = crane.r; });
+window.addEventListener('pointerup', () => dragging = false);
+window.addEventListener('pointermove', e => {
+  if(!dragging) return;
+  crane.a = a0 + (e.clientX - dX0)*0.004;
+  crane.r = clamp(r0 - (e.clientY - dY0)*0.12, M.rMin, M.rMax);
+});
+
+function grabRelease(){
+  if(state.mode !== 'run') return;
+  if(load.cargo){
+    const c = load.cargo;
+    c.st = 'falling'; c.x = load.x; c.z = load.z;
+    c.y = load.y - c.h/2 - 0.4;
+    c.vx = load.vx; c.vy = load.vy; c.vz = load.vz;
+    load.cargo = null;
+    toast('Груз отцеплен', '#b9c6d8');
+    return;
+  }
+  let best = null, bd = 3.5;
+  for(const c of cargos){
+    if(c.st !== 'idle' && c.st !== 'placed') continue;
+    const dh = Math.hypot(c.x - load.x, c.z - load.z);
+    const topY = c.y + c.h/2;
+    if(dh < bd && load.y > topY - 1.5 && load.y < topY + 8){ best = c; bd = dh; }
+  }
+  if(best){
+    best.st = 'carried'; load.cargo = best;
+    toast('Захвачено: ' + best.label + (best.mass*params.mul/1000).toFixed(1) + ' т', '#ffd76a');
+    if(best.mass*params.mul > M.cap) toast('⚠ ПЕРЕГРУЗ: превышена грузоподъёмность!', '#ff6a5c');
+  }
+}
+
+// ============================== ПАНЕЛЬ ==============================
+function bindSlider(id, outId, fmt, set){
+  const el = document.getElementById(id), out = document.getElementById(outId);
+  const upd = () => { set(parseFloat(el.value)); out.textContent = fmt(parseFloat(el.value)); };
+  el.addEventListener('input', upd); upd();
+  return { el, upd };
+}
+const B = {};
+function initPanel(){
+  B.cw  = bindSlider('sCw','oCw', v=>v+' т', v=>params.cw=v);
+  B.len = bindSlider('sLen','oLen', v=>v.toFixed(1)+' м', v=>crane.L0=v);
+  B.str = bindSlider('sStr','oStr', v=>v+' кН', v=>params.strength=v);
+  B.ea  = bindSlider('sEa','oEa', v=>v+' МН', v=>params.ea=v);
+  B.drv = bindSlider('sDrv','oDrv', v=>'×'+v.toFixed(2), v=>params.drive=v);
+  B.mul = bindSlider('sMul','oMul', v=>'×'+v.toFixed(2), v=>params.mul=v);
+  B.g   = bindSlider('sG','oG', v=>v.toFixed(1)+' м/с²', v=>params.grav=v);
+  B.wnd = bindSlider('sWind','oWind', v=>v+'%', v=>params.windPct=v);
+  B.swy = bindSlider('sSway','oSway', v=>v+'%', v=>params.sway=v);
+  document.getElementById('cVec').addEventListener('change', e=>params.vec=e.target.checked);
+  document.getElementById('cCom').addEventListener('change', e=>params.com=e.target.checked);
+  document.getElementById('cTrail').addEventListener('change', e=>params.trail=e.target.checked);
+  document.getElementById('bReset').addEventListener('click', ()=>buildScene(state.scen));
+  document.getElementById('bSlow').addEventListener('click', toggleSlow);
+  document.getElementById('bGust').addEventListener('click', ()=>{ state.gust = M.windMax*0.9; toast('💨 Порыв ветра!', '#ff9d5c'); });
+  document.getElementById('bTower').addEventListener('click', ()=>buildScene('tower'));
+  document.getElementById('bPort').addEventListener('click', ()=>buildScene('port'));
+}
+function syncPanel(){
+  if(!B.cw) return;
+  B.cw.el.value = params.cw; B.cw.upd();
+  B.len.el.value = crane.L0; B.len.upd();
+  B.str.el.value = params.strength; B.str.upd();
+}
+function toggleSlow(){
+  state.slow = !state.slow;
+  document.getElementById('bSlow').style.background = state.slow ? '#4d3f14' : '';
+  toast(state.slow ? 'Slow-motion: включено (×0.15)' : 'Slow-motion: выключено', '#8fd0ff');
+}
+
+// ============================== ФИЗИКА ==============================
+function groundAt(x,z){ return M.groundAt(x,z); }
+
+function ropeBreak(T){
+  rope.broken = true; rope.restT = 0;
+  state.Tn = 0;
+  if(load.cargo){
+    const c = load.cargo;
+    c.st = 'falling'; c.x = load.x; c.z = load.z; c.y = load.y - c.h/2 - 0.3;
+    c.vx = load.vx; c.vy = load.vy; c.vz = load.vz;
+    load.cargo = null;
+  }
+  toast('‼ ОБРЫВ ТРОСА! Натяжение ' + (T/1000).toFixed(0) + ' кН > ' + params.strength + ' кН', '#ff5c4a');
+}
+
+function breakCargo(c, impact){
+  c.st = 'broken';
+  const n = 8;
+  for(let i=0;i<n;i++){
+    state.shards.push({
+      x:c.x + (Math.random()-0.5)*c.w, y:c.y + (Math.random()-0.5)*c.h, z:c.z + (Math.random()-0.5)*c.d,
+      vx:c.vx + (Math.random()-0.5)*6, vy:Math.random()*4+1, vz:c.vz + (Math.random()-0.5)*6,
+      s:0.2+Math.random()*0.5, life:3, col:c.col
+    });
+  }
+  toast('💥 Груз разрушен при ударе (' + impact.toFixed(1) + ' м/с)', '#ff5c4a');
+}
+
+function controls(dt){
+  const dv = params.drive;
+  const slew = (key['d']?1:0) - (key['a']?1:0);
+  const tvA = slew * 0.45 * dv;
+  crane.aV += clamp(tvA - crane.aV, -0.7*dt, 0.7*dt);
+  crane.aV *= Math.exp(-dt*0.25);
+  const tro = (key['w']?1:0) - (key['s']?1:0);
+  const tvR = tro * 2.2 * dv;
+  crane.rV += clamp(tvR - crane.rV, -1.4*dt, 1.4*dt);
+  crane.rV *= Math.exp(-dt*0.3);
+  const hoi = (key['arrowdown']?1:0) - (key['arrowup']?1:0); // >0 = опускание (L0 растёт)
+  let target = hoi * 1.8 * dv;
+  if(hoi < 0 && state.Tn > 1000){
+    const vPow = M.Pmax / state.Tn;
+    if(state.Tn > params.strength*850) target = 0;
+    else target = Math.max(target, -vPow);
+  }
+  crane.LV += clamp(target - crane.LV, -2.2*dt, 2.2*dt);
+  if(hoi === 0) crane.LV *= Math.exp(-dt*4);
+}
+
+function stability(){
+  const u = jibDir(), g = params.grav;
+  const dLoad = load.x*u.x + load.z*u.z;
+  const m = effMass();
+  const S = M.structKg * g * M.baseE;
+  const J = M.jibSelfKg * g * M.rMax * 0.4;
+  const Mcw = params.cw * M.cwKg * g * M.Rcw;
+  const MloadF = Math.max(0, dLoad) * m * g;
+  const MloadB = Math.max(0, -dLoad) * m * g;
+  const wu = wind.x*u.x + wind.z*u.z;
+  const MwindF = Math.max(0, wu) * M.cfStruct * M.H * 0.6;
+  const MwindB = Math.max(0, -wu) * M.cfStruct * M.H * 0.6;
+  const mF = (Mcw + S + MloadB - J - MloadF - MwindF) / (S + Mcw) * 100;
+  const mB = (J + S + MloadB - Mcw - MwindB) / (J + S) * 100;
+  state.margin = Math.min(mF, mB);
+  if(state.mode !== 'run') return;
+  if(state.margin < 0){
+    state.mode = 'tipping';
+    state.tipDir = mF < mB ? 1 : -1;
+    state.tipU = { x:u.x, z:u.z };
+    state.tipA = 0;
+    if(load.cargo){
+      const c = load.cargo;
+      c.st = 'falling'; c.x = load.x; c.z = load.z; c.y = load.y - c.h/2 - 0.3;
+      c.vx = load.vx; c.vy = load.vy; c.vz = load.vz;
+      load.cargo = null;
+    }
+    toast(state.tipDir>0 ? '⚠ ОПРОКИДЫВАНИЕ ВПЕРЁД! Груз/ветер перевешивают противовес' : '⚠ ОПРОКИДЫВАНИЕ НАЗАД! Противовес слишком велик', '#ff5c4a');
+  }
+}
+
+function step(dt){
+  state.t += dt;
+  const wIn = params.windPct/100 * M.windMax;
+  wind.x = wIn * (1 + 0.25*Math.sin(state.t*0.7) + 0.18*Math.sin(state.t*1.9 + 2)) + state.gust;
+  wind.z = wIn * 0.2 * Math.sin(state.t*1.3 + 0.5) + state.gust*0.15*Math.sin(state.t*2.7);
+  state.gust *= Math.exp(-dt*0.7);
+
+  if(state.mode === 'run') controls(dt);
+  crane.a += crane.aV*dt;
+  crane.r = clamp(crane.r + crane.rV*dt, M.rMin, M.rMax);
+  crane.L0 = clamp(crane.L0 + crane.LV*dt, 1, M.H*0.95);
+
+  const T = trolleyPos();
+  const Tp = state.Tprev || T;
+  const Tv = { x:(T.x-Tp.x)/dt, y:(T.y-Tp.y)/dt, z:(T.z-Tp.z)/dt };
+  state.Tprev = { x:T.x, y:T.y, z:T.z };
+  const m = effMass(), g = params.grav;
+
+  if(!rope.broken && state.mode !== 'tipped'){
+    const dx = load.x-T.x, dy = load.y-T.y, dz = load.z-T.z;
+    const dist = Math.hypot(dx,dy,dz) || 1e-6;
+    let Tn = 0;
+    if(dist > crane.L0){
+      const stretch = dist - crane.L0;
+      const k = Math.min(params.ea*1e6/crane.L0, 0.22*m/(dt*dt));
+      const vrel = ((load.vx-Tv.x)*dx + (load.vy-Tv.y)*dy + (load.vz-Tv.z)*dz)/dist;
+      Tn = Math.max(0, k*stretch + 0.6*Math.sqrt(k*m)*vrel);
+      load.vx -= dx/dist * Tn/m * dt;
+      load.vy -= dy/dist * Tn/m * dt;
+      load.vz -= dz/dist * Tn/m * dt;
+    }
+    state.Tn = Tn;
+    if(Tn > params.strength*1000 && state.mode==='run'){ ropeBreak(Tn); }
+    else{
+      load.vy -= g*dt;
+      const cd = 0.8 * (load.cargo ? load.cargo.area : 0.8);
+      const rx = load.vx - wind.x, rz = load.vz - wind.z;
+      const rmag = Math.hypot(rx, rz);
+      load.vx -= cd*rmag*rx/m * dt;
+      load.vz -= cd*rmag*rz/m * dt;
+      load.vy -= 0.05*load.vy*Math.abs(load.vy)/m*100*dt;
+      const sw = params.sway/100 * 6;
+      load.vx -= sw*(load.vx - Tv.x)*dt;
+      load.vz -= sw*(load.vz - Tv.z)*dt;
+      load.x += load.vx*dt; load.y += load.vy*dt; load.z += load.vz*dt;
+      const gy = groundAt(load.x, load.z) + 0.5;
+      if(load.y < gy && Tn < g*m*0.5){
+        load.y = gy;
+        if(load.vy < -2) load.vy = -load.vy*0.1; else load.vy = 0;
+        load.vx *= Math.exp(-dt*3); load.vz *= Math.exp(-dt*3);
+      }
+    }
+  } else if(rope.broken){
+    state.Tn = 0;
+    load.vy -= g*dt;
+    load.x += load.vx*dt; load.y += load.vy*dt; load.z += load.vz*dt;
+    const gy = groundAt(load.x, load.z) + 0.4;
+    if(load.y < gy){
+      load.y = gy;
+      if(load.vy < -3) { load.vy = -load.vy*0.15; toast('Крюк ударился о землю', '#ff9d5c'); }
+      else load.vy = 0;
+      load.vx *= Math.exp(-dt*4); load.vz *= Math.exp(-dt*4);
+    }
+    if(Math.abs(load.vy) < 0.2 && load.y <= gy + 0.01){
+      rope.restT += dt;
+      if(rope.restT > 1.5){
+        rope.broken = false; rope.restT = 0;
+        crane.L0 = clamp(Math.hypot(load.x-T.x, load.y-T.y, load.z-T.z), 1, M.H*0.95);
+        load.vx = load.vy = load.vz = 0;
+        toast('Трос перезаправлен, крюк закреплён', '#57d977');
+      }
+    }
+  }
+
+  if(load.cargo){
+    const c = load.cargo;
+    c.x = load.x; c.y = load.y - c.h/2 - 0.35; c.z = load.z;
+  }
+
+  for(const c of cargos){
+    if(c.st !== 'falling') continue;
+    const cm = c.mass * params.mul;
+    c.vy -= g*dt;
+    const cd = 0.8*c.area;
+    const rx = c.vx - wind.x, rz = c.vz - wind.z;
+    const rmag = Math.hypot(rx,rz);
+    c.vx -= cd*rmag*rx/cm*dt; c.vz -= cd*rmag*rz/cm*dt;
+    c.x += c.vx*dt; c.y += c.vy*dt; c.z += c.vz*dt;
+    const gy = groundAt(c.x, c.z) + c.h/2;
+    if(c.y < gy && c.vy < 0){
+      const impact = -c.vy;
+      c.y = gy;
+      if(impact > c.frag){ breakCargo(c, impact); continue; }
+      if(impact > 0.8) toast('Удар при укладке: ' + impact.toFixed(1) + ' м/с' + (impact > c.frag*0.6 ? ' (риск для груза!)' : ''), impact > c.frag*0.6 ? '#ff9d5c' : '#b9c6d8');
+      c.vy = impact > 1.2 ? impact*0.22 : 0;
+      c.vx *= 0.55; c.vz *= 0.55;
+      if(Math.abs(c.vy) < 0.4){
+        c.vy = 0; c.vx *= 0.8; c.vz *= 0.8;
+        if(Math.hypot(c.vx,c.vz) < 0.25){
+          c.vx = c.vz = 0; c.st = 'placed';
+          const z = M.zones.tgt;
+          const inside = c.x-c.w/2 > z.x1 && c.x+c.w/2 < z.x2 && c.z-c.d/2 > z.z1 && c.z+c.d/2 < z.z2;
+          if(inside && !c.scored){
+            c.scored = true; state.placed++;
+            const pts = impact < 1.2 ? 200 : (impact < 2.5 ? 120 : 60);
+            state.score += pts;
+            toast('✅ ' + c.label + ' уложен в зону «' + z.name + '» (+' + pts + ')' + (impact < 1.2 ? ' — мягкая посадка!' : ''), '#57d977');
+          }
+        }
+      }
+    }
+    if(Math.abs(c.x) > 140) c.st = 'lost';
+  }
+
+  for(const s of state.shards){
+    s.vy -= g*dt;
+    s.x += s.vx*dt; s.y += s.vy*dt; s.z += s.vz*dt;
+    const gy = groundAt(s.x, s.z) + s.s*0.4;
+    if(s.y < gy){ s.y = gy; s.vy = -s.vy*0.3; s.vx *= 0.7; s.vz *= 0.7; }
+    s.life -= dt;
+  }
+  state.shards = state.shards.filter(s => s.life > 0);
+
+  if(state.mode === 'run') stability();
+  if(state.mode === 'tipping'){
+    state.tipA += dt*0.55;
+    if(state.tipA > 1.15){ state.tipA = 1.15; state.mode = 'tipped'; }
+    load.vy -= g*dt;
+    load.x += load.vx*dt; load.y += load.vy*dt; load.z += load.vz*dt;
+    const gy = groundAt(load.x, load.z) + 0.4;
+    if(load.y < gy){ load.y = gy; load.vy = 0; load.vx *= 0.8; load.vz *= 0.8; }
+  }
+
+  if(params.trail && !rope.broken){
+    state.trail.push({x:load.x, y:load.y, z:load.z});
+    if(state.trail.length > 110) state.trail.shift();
+  }
+}
+
+// ============================== ПРОЕКЦИЯ И РЕНДЕР ==============================
+const cam = { s:8, cx:0, gy:0 };
+function computeCam(){
+  cam.gy = H*0.82;
+  cam.cx = W*0.40;
+  cam.s = Math.min(W/145, (H*0.80)/62);
+}
+function P(x,y,z){
+  const s = cam.s;
+  return { x: cam.cx + (x - z*0.42)*s, y: cam.gy - y*s - z*0.16*s, d:z };
+}
+function poly(pts, fill, stroke){
+  ctx.beginPath();
+  ctx.moveTo(pts[0].x, pts[0].y);
+  for(let i=1;i<pts.length;i++) ctx.lineTo(pts[i].x, pts[i].y);
+  ctx.closePath();
+  if(fill){ ctx.fillStyle = fill; ctx.fill(); }
+  if(stroke){ ctx.strokeStyle = stroke; ctx.lineWidth = 1; ctx.stroke(); }
+}
+function shade(hex, f){
+  const n = parseInt(hex.slice(1),16);
+  const r = clamp(((n>>16)&255)*f,0,255)|0, g = clamp(((n>>8)&255)*f,0,255)|0, b = clamp((n&255)*f,0,255)|0;
+  return 'rgb(' + r + ',' + g + ',' + b + ')';
+}
+function box3(x,y,z,w,h,d,col,alpha){
+  const x0=x-w/2,x1=x+w/2,y0=y-h/2,y1=y+h/2,z0=z-d/2,z1=z+d/2;
+  ctx.globalAlpha = alpha===undefined?1:alpha;
+  const A=P(x0,y1,z0),Bp=P(x1,y1,z0),C=P(x1,y1,z1),Dp=P(x0,y1,z1);
+  const E=P(x0,y0,z0),F=P(x1,y0,z0),G=P(x1,y0,z1),Hp=P(x0,y0,z1);
+  poly([Bp,C,G,F], shade(col,0.62));
+  poly([A,Bp,F,E], shade(col,0.85));
+  poly([A,Bp,C,Dp], shade(col,1.12));
+  poly([A,Bp,F,E], null, 'rgba(0,0,0,.25)');
+  poly([Bp,C,G,F], null, 'rgba(0,0,0,.25)');
+  ctx.globalAlpha = 1;
+}
+function line3(a,b,col,w){
+  ctx.strokeStyle = col; ctx.lineWidth = w||1;
+  ctx.beginPath(); ctx.moveTo(a.x,a.y); ctx.lineTo(b.x,b.y); ctx.stroke();
+}
+function tipPoint(p){
+  if(state.mode !== 'tipping' && state.mode !== 'tipped') return p;
+  const u = state.tipU, dir = state.tipDir, th = state.tipA;
+  const px = u.x*2, pz = u.z*2;
+  const rx = p.x-px, ry = p.y, rz = p.z-pz;
+  const a = rx*u.x + rz*u.z;
+  const wx = rx - a*u.x, wz = rz - a*u.z;
+  const a2 = a*Math.cos(th) + ry*Math.sin(th)*dir;
+  const y2 = ry*Math.cos(th) - a*Math.sin(th)*dir;
+  return { x: px + u.x*a2 + wx, y: y2, z: pz + u.z*a2 + wz };
+}
+function arrow(a, b, col, w){
+  line3(a,b,col,w||2);
+  const dx=b.x-a.x, dy=b.y-a.y, L=Math.hypot(dx,dy)||1;
+  const s = Math.min(10, L*0.3);
+  const ux=dx/L, uy=dy/L;
+  ctx.fillStyle=col;
+  ctx.beginPath();
+  ctx.moveTo(b.x,b.y);
+  ctx.lineTo(b.x-ux*s-uy*s*0.45, b.y-uy*s+ux*s*0.45);
+  ctx.lineTo(b.x-ux*s+uy*s*0.45, b.y-uy*s-ux*s*0.45);
+  ctx.closePath(); ctx.fill();
+}
+
+// ---------- отрисовка сцены ----------
+function drawBackground(){
+  const grd = ctx.createLinearGradient(0,0,0,H);
+  if(state.scen === 'port'){
+    grd.addColorStop(0,'#13263d'); grd.addColorStop(0.55,'#274a66'); grd.addColorStop(1,'#3a5871');
+  } else {
+    grd.addColorStop(0,'#1a2340'); grd.addColorStop(0.6,'#3d4a6b'); grd.addColorStop(1,'#585f78');
+  }
+  ctx.fillStyle = grd; ctx.fillRect(0,0,W,H);
+  ctx.fillStyle = 'rgba(255,240,200,.7)';
+  ctx.beginPath(); ctx.arc(W*0.85, H*0.12, 26, 0, Math.PI*2); ctx.fill();
+}
+
+function drawGround(){
+  const s = cam.s;
+  const ext = 130;
+  const g0 = P(-ext,0,-90), g1 = P(ext,0,-90), g2 = P(ext,0,90), g3 = P(-ext,0,90);
+  ctx.fillStyle = state.scen==='port' ? '#26313b' : '#2e3a2c';
+  poly([g0,g1,g2,g3], ctx.fillStyle);
+  for(let i=-120; i<=120; i+=12){
+    line3(P(i,0.01,-90), P(i,0.01,90), 'rgba(255,255,255,.04)', 1);
+  }
+  if(state.scen === 'port'){
+    const w0 = P(-200,0,-90), w1 = P(-16.5,0,-90), w2 = P(-16.5,0,90), w3 = P(-200,0,90);
+    const wg = ctx.createLinearGradient(0, P(0,0,0).y-60, 0, P(0,0,0).y+40);
+    wg.addColorStop(0,'#1d4b66'); wg.addColorStop(1,'#173d54');
+    poly([w0,w1,w2,w3], wg);
+    line3(P(-16.5,0.05,-90), P(-16.5,0.05,90), '#5a6b7a', 2);
+    const q0=P(-16.5,0,-90), q1=P(-16.4,-4,-90), q2=P(-16.4,-4,90), q3=P(-16.5,0,90);
+    poly([q0,q1,q2,q3], '#1a222a');
+  }
+}
+
+function drawZones(){
+  for(const zk of ['tgt','src']){
+    const z = M.zones[zk];
+    const y = (zk==='tgt') ? (state.scen==='port'?M.deckY:0) : 0;
+    const a = P(z.x1, y+0.02, z.z1), b = P(z.x2, y+0.02, z.z1), c = P(z.x2, y+0.02, z.z2), d = P(z.x1, y+0.02, z.z2);
+    poly([a,b,c,d], z.col, zk==='tgt' ? 'rgba(120,255,170,.55)' : 'rgba(120,180,255,.45)');
+    ctx.fillStyle = zk==='tgt' ? 'rgba(140,255,180,.9)' : 'rgba(150,200,255,.85)';
+    ctx.font = 'bold ' + Math.max(10, cam.s*0.9) + 'px sans-serif';
+    const mid = P((z.x1+z.x2)/2, y+0.02, z.z2 + 1.5);
+    ctx.textAlign = 'center';
+    ctx.fillText(z.name, mid.x, mid.y);
+  }
+}
+
+function drawScenery(){
+  if(state.scen === 'tower'){
+    const bx=-16, bz=-2;
+    for(let fl=0; fl<4; fl++){
+      const y = fl*8;
+      box3(bx, y+0.25, bz, 26, 0.5, 16, '#6f7684');
+      if(fl<3){
+        for(let i=-2;i<=2;i++) box3(bx+i*6, y+4, bz-7.5, 0.8, 8, 0.8, '#8a8f9a');
+        for(let i=-2;i<=2;i++) box3(bx+i*6, y+4, bz+7.5, 0.8, 8, 0.8, '#8a8f9a');
+      }
+    }
+    box3(52, 1, -18, 8, 2, 6, '#7c6a4a', 0.9);
+    box3(48, 0.8, 20, 5, 1.6, 5, '#77716a', 0.9);
+  } else {
+    box3(-34, 0.5, 0, 34, 6, 16, '#3f5a75');
+    const deck = P(-34, 3.5, 0);
+    ctx.fillStyle = 'rgba(90,110,130,.9)';
+    ctx.fillRect(deck.x-16*cam.s, deck.y-1, 33*cam.s, 2);
+    const conts = [
+      [-44,3.5+1.3,-3,'#c46a2b'],[-38,3.5+1.3,-3,'#2f8f5b'],[-44,3.5+1.3,3,'#2b6fb3'],
+      [-38,3.5+1.3,3,'#a04a4a'],[-41,3.5+3.9,0,'#c4a02b'],[-31,3.5+1.3,2,'#2f8f5b']
+    ];
+    for(const c of conts) box3(c[0], c[1], c[2], 5.8, 2.6, 2.4, c[3], 0.95);
+    box3(-49.5, 3.5+4, 0, 5, 8, 10, '#dfe6ee');
+    for(let i=0;i<5;i++){
+      const bx = 12 + i*0.001;
+    }
+    box3(10, 1.2, -30, 2, 2.4, 2, '#c8ccd4');
+    box3(14, 1.2, -30, 2, 2.4, 2, '#c8ccd4');
+  }
+}
+
+function drawCrane(){
+  const Hh = M.H, u = jibDir();
+  const col = M.colMain, cold = M.colDark;
+  const tp = tipPoint;
+  const base = tp(P(0,0,0));
+  // башня/портал — решётка
+  const legs = [[-1.3,-1.3],[1.3,-1.3],[1.3,1.3],[-1.3,1.3]];
+  ctx.strokeStyle = state.scen==='port' ? '#275a86' : cold;
+  ctx.lineWidth = Math.max(1.5, cam.s*0.16);
+  const portalTop = state.scen==='port' ? 14 : 0;
+  for(const lg of legs){
+    const p0 = tp(P(lg[0], 0, lg[1]));
+    const p1 = tp(P(lg[0], portalTop, lg[1]));
+    ctx.beginPath(); ctx.moveTo(p0.x,p0.y); ctx.lineTo(p1.x,p1.y); ctx.stroke();
+  }
+  if(state.scen==='port'){
+    const c1 = tp(P(-1.3,14,-1.3)), c2 = tp(P(1.3,14,-1.3)), c3 = tp(P(1.3,14,1.3)), c4 = tp(P(-1.3,14,1.3));
+    poly([c1,c2,c3,c4], cold);
+  }
+  for(const lg of legs){
+    const p0 = tp(P(lg[0], portalTop, lg[1]));
+    const p1 = tp(P(lg[0]*0.55, Hh, lg[1]*0.55));
+    ctx.beginPath(); ctx.moveTo(p0.x,p0.y); ctx.lineTo(p1.x,p1.y); ctx.stroke();
+  }
+  for(let y=5; y<Hh; y+=5){
+    const w = lerp(1.3, 0.75, y/Hh);
+    const a = tp(P(-w,y,w)), b = tp(P(w,y,-w));
+    ctx.strokeStyle = 'rgba(0,0,0,.35)'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(a.x,a.y); ctx.lineTo(b.x,b.y); ctx.stroke();
+    const c = tp(P(-w,y,-w)), d = tp(P(w,y,w));
+    ctx.beginPath(); ctx.moveTo(c.x,c.y); ctx.lineTo(d.x,d.y); ctx.stroke();
+  }
+  // голова
+  const apex = tp(P(0, Hh+9, 0));
+  box3(tp({x:0,y:Hh+1.2,z:0}), 3, 2.4, 3, state.scen==='port' ? '#1a4f7d' : '#b3810f');
+  // стрела (решётка) до rMax
+  const jt = tp(P(u.x*M.rMax, Hh+2, u.z*M.rMax));
+  const j0 = tp(P(0, Hh+2, 0));
+  ctx.strokeStyle = col; ctx.lineWidth = Math.max(2, cam.s*0.22);
+  ctx.beginPath(); ctx.moveTo(j0.x,j0.y); ctx.lineTo(jt.x,jt.y); ctx.stroke();
+  const off = 0.9;
+  ctx.strokeStyle = shade(col,0.75); ctx.lineWidth = Math.max(1, cam.s*0.1);
+  for(const sgn of [1,-1]){
+    const a1 = tp(P(0, Hh+2, sgn*off*0.3)), b1 = tp(P(u.x*M.rMax, Hh+2, u.z*M.rMax + sgn*off));
+    ctx.beginPath(); ctx.moveTo(a1.x,a1.y); ctx.lineTo(b1.x,b1.y); ctx.stroke();
+  }
+  const nseg = 10;
+  ctx.strokeStyle = 'rgba(0,0,0,.4)'; ctx.lineWidth = 1;
+  for(let i=1;i<nseg;i++){
+    const rr = M.rMax*i/nseg;
+    const pA = tp(P(u.x*(rr-1.6), Hh+2, u.z*(rr-1.6)));
+    const pB = tp(P(u.x*rr, Hh+2, u.z*rr));
+    ctx.beginPath(); ctx.moveTo(pA.x,pA.y); ctx.lineTo(pB.x,pB.y); ctx.stroke();
+  }
+  // противовесная консоль
+  const cj = tp(P(-u.x*(M.Rcw+4), Hh+2, -u.z*(M.Rcw+4)));
+  const c0 = tp(P(0, Hh+2, 0));
+  ctx.strokeStyle = col; ctx.lineWidth = Math.max(2, cam.s*0.2);
+  ctx.beginPath(); ctx.moveTo(c0.x,c0.y); ctx.lineTo(cj.x,cj.y); ctx.stroke();
+  box3(tp(P(-u.x*M.Rcw, Hh+1, -u.z*M.Rcw)), 3.2, 3, 4.2, '#5c6470');
+  ctx.fillStyle = '#39404b';
+  const cwP = tp(P(-u.x*M.Rcw, Hh+1, -u.z*M.Rcw));
+  ctx.font = 'bold ' + Math.max(9, cam.s*0.85) + 'px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(params.cw + ' т', cwP.x, cwP.y + 2);
+  // ванты
+  ctx.strokeStyle = 'rgba(220,225,235,.75)'; ctx.lineWidth = 1.4;
+  const jt2 = tp(P(u.x*M.rMax, Hh+2, u.z*M.rMax));
+  ctx.beginPath(); ctx.moveTo(apex.x,apex.y); ctx.lineTo(jt2.x,jt2.y); ctx.stroke();
+  const cje = tp(P(-u.x*(M.Rcw+4), Hh+2, -u.z*(M.Rcw+4)));
+  ctx.beginPath(); ctx.moveTo(apex.x,apex.y); ctx.lineTo(cje.x,cje.y); ctx.stroke();
+  // кабина
+  box3(tp(P(u.x*2.5, Hh-1.5, u.z*2.5)), 2, 2, 2, '#2c3b4e');
+}
+
+function drawTrolleyAndRope(){
+  const u = jibDir();
+  const tr = tipPoint({x:u.x*crane.r, y:M.H+2, z:u.z*crane.r});
+  const trP = P(tr.x, tr.y, tr.z);
+  box3({x:trP.x,y:trP.y,z:trP.d}, 1.6, 1, 1.6, '#e8b21a');
+  // грузовой трос
+  const lp = P(load.x, load.y, load.z);
+  const stress = params.strength>0 ? state.Tn/(params.strength*1000) : 0;
+  const rc = stress > 0.85 ? '#ff4a3a' : stress > 0.6 ? '#ffb02e' : '#cfd6e0';
+  if(!rope.broken){
+    const dist = Math.hypot(load.x-tr.x, load.y-tr.y, load.z-tr.z);
+    ctx.strokeStyle = rc; ctx.lineWidth = 2;
+    if(dist < crane.L0 - 0.5){
+      const sag = (crane.L0 - dist)*0.4;
+      const midP = P((load.x+tr.x)/2, (load.y+tr.y)/2 - sag, (load.z+tr.z)/2);
+      ctx.beginPath(); ctx.moveTo(trP.x,trP.y); ctx.quadraticCurveTo(midP.x, midP.y, lp.x, lp.y); ctx.stroke();
+    } else {
+      ctx.beginPath(); ctx.moveTo(trP.x,trP.y); ctx.lineTo(lp.x,lp.y); ctx.stroke();
+    }
+    // крюк
+    box3({x:lp.x,y:lp.y+0.4,z:lp.d}, 0.9, 0.8, 0.9, '#39404b');
+  } else {
+    const sag = 2 + Math.sin(state.t*3)*0.3;
+    const midP = P(tr.x, tr.y - sag, tr.z);
+    ctx.strokeStyle = '#8892a0'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(trP.x,trP.y); ctx.quadraticCurveTo(midP.x, midP.y, trP.x+6, trP.y+cam.s*sag*0.9); ctx.stroke();
+  }
+  // груз
+  for(const c of cargos){
+    if(c.st === 'carried' || c.st === 'broken') continue;
+    drawCargo(c);
+  }
+}
+
+function drawCargo(c){
+  if(c.st === 'broken') return;
+  let tilt = 0;
+  if(c.st === 'carried'){
+    tilt = clamp(-load.vx*0.02, -0.3, 0.3);
+  }
+  const p = P(c.x, c.y, c.z);
+  ctx.save();
+  ctx.translate(p.x, p.y);
+  ctx.rotate(tilt);
+  ctx.translate(-p.x, -p.y);
+  box3({x:p.x, y:p.y, z:p.d}, c.w*cam.s, c.h*cam.s, c.d, c.col);
+  if(c.type === 'container'){
+    ctx.strokeStyle = 'rgba(0,0,0,.3)'; ctx.lineWidth = 1;
+    const ribN = Math.max(3, Math.round(c.w/1.2));
+    for(let i=1;i<ribN;i++){
+      const xx = p.x - c.w*cam.s/2 + c.w*cam.s*i/ribN;
+      ctx.beginPath(); ctx.moveTo(xx, p.y - c.h*cam.s/2); ctx.lineTo(xx, p.y + c.h*cam.s/2); ctx.stroke();
+    }
+  }
+  if(c.type === 'fragile'){
+    ctx.fillStyle = 'rgba(255,255,255,.85)';
+    ctx.font = Math.max(10, cam.s*1.1) + 'px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('⚗', p.x, p.y + cam.s*0.4);
+  }
+  if(c.st === 'idle' || c.st === 'placed'){
+    ctx.fillStyle = 'rgba(255,255,255,.75)';
+    ctx.font = Math.max(9, cam.s*0.75) + 'px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText((c.mass/1000) + 'т', p.x, p.y - c.h*cam.s/2 - 5);
+  }
+  ctx.restore();
+}
+
+function drawShards(){
+  for(const s of state.shards){
+    const p = P(s.x, s.y, s.z);
+    ctx.fillStyle = s.col;
+    ctx.globalAlpha = clamp(s.life, 0, 1);
+    ctx.fillRect(p.x - s.s*cam.s/2, p.y - s.s*cam.s/2, s.s*cam.s, s.s*cam.s);
+    ctx.globalAlpha = 1;
+  }
+}
+
+function drawTrail(){
+  if(!params.trail || state.trail.length < 2) return;
+  ctx.lineWidth = 1.5;
+  for(let i=1;i<state.trail.length;i++){
+    const a = P(state.trail[i-1].x, state.trail[i-1].y, state.trail[i-1].z);
+    const b = P(state.trail[i].x, state.trail[i].y, state.trail[i].z);
+    ctx.strokeStyle = 'rgba(120,220,255,' + (i/state.trail.length*0.5) + ')';
+    ctx.beginPath(); ctx.moveTo(a.x,a.y); ctx.lineTo(b.x,b.y); ctx.stroke();
+  }
+}
+
+function drawVectors(){
+  if(!params.vec || rope.broken) return;
+  const m = effMass(), g = params.grav;
+  const lp = P(load.x, load.y, load.z);
+  const scale = cam.s * 0.028;
+  const T = trolleyPos();
+  const tlen = clamp(state.Tn/1000*scale, 0, 30);
+  const d = { x:T.x-load.x, y:T.y-load.y, z:T.z-load.z };
+  const dl = Math.hypot(d.x,d.y,d.z)||1;
+  arrow(lp, { x:lp.x + d.x/dl*tlen*cam.s*0.12, y:lp.y + d.y/dl*tlen*cam.s*0.12, z:lp.z + d.z/dl*tlen*cam.s*0.12 }, stressColor(), 2.5);
+  const gl = clamp(m*g/1000*scale, 0, 30);
+  arrow(lp, { x:lp.x, y:lp.y - gl*cam.s*0.12, z:lp.z }, '#57d977', 2);
+  const wl = clamp(Math.hypot(wind.x,wind.z)*scale*2, 0, 30);
+  if(wl > 0.5){
+    const wm = Math.hypot(wind.x,wind.z)||1;
+    arrow(lp, { x:lp.x + wind.x/wm*wl*cam.s*0.12, y:lp.y, z:lp.z + wind.z/wm*wl*cam.s*0.12 }, '#4aa3ff', 2);
+  }
+  ctx.fillStyle = '#fff';
+  ctx.font = '11px sans-serif'; ctx.textAlign = 'left';
+  ctx.fillText((state.Tn/1000).toFixed(0) + ' кН', lp.x + 10, lp.y - 8);
+}
+
+function stressColor(){
+  const s = params.strength>0 ? state.Tn/(params.strength*1000) : 0;
+  return s > 0.85 ? '#ff4a3a' : s > 0.6 ? '#ffb02e' : '#ff7d6a';
+}
+
+function drawCom(){
+  if(!params.com) return;
+  const u = jibDir(), g = params.grav;
+  const mCw = params.cw*M.cwKg;
+  const m = effMass();
+  const jibM = M.jibSelfKg;
+  const total = mCw + jibM + m;
+  const cx = (-u.x*M.Rcw*mCw + u.x*M.rMax*0.4*jibM + load.x*m) / total;
+  const cz = (-u.z*M.Rcw*mCw + u.z*M.rMax*0.4*jibM + load.z*m) / total;
+  const cy = (M.H*1.2*mCw + M.H*1.1*jibM + load.y*m) / total;
+  const p = P(cx, cy, cz);
+  const pg = P(cx, 0, cz);
+  ctx.setLineDash([4,4]);
+  line3(p, pg, 'rgba(255,210,90,.7)', 1.5);
+  ctx.setLineDash([]);
+  ctx.fillStyle = '#ffd76a';
+  ctx.beginPath(); ctx.arc(p.x, p.y, 5, 0, Math.PI*2); ctx.fill();
+  ctx.fillStyle = '#0009';
+  ctx.beginPath(); ctx.arc(p.x, p.y, 2, 0, Math.PI*2); ctx.fill();
+  line3(pg, P(cx, 12, cz), 'rgba(255,210,90,.35)', 1);
+  // дуга опрокидывания
+  const marginN = clamp(state.margin/100, -1, 1);
+  const base = P(0, 0, 0);
+  const ang = Math.atan2(base.y - P(u.x*14, 0, u.z*14).y, P(u.x*14,0,u.z*14).x - base.x);
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = marginN > 0.35 ? '#57d977' : marginN > 0.12 ? '#ffb02e' : marginN > 0 ? '#ff7d3a' : '#ff4a3a';
+  ctx.beginPath();
+  ctx.arc(base.x, base.y, 40, ang - 0.9, ang + 0.9, false);
+  ctx.stroke();
+  ctx.fillStyle = ctx.strokeStyle;
+  ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center';
+  ctx.fillText('запас ' + state.margin.toFixed(0) + '%', base.x, base.y + 16);
+}
+
+function drawMinimap(){
+  const R = 74, mx = W - R - 22, my = H - R - 22;
+  ctx.save();
+  ctx.fillStyle = 'rgba(13,18,28,.85)';
+  ctx.strokeStyle = '#2a3548';
+  ctx.beginPath(); ctx.arc(mx, my, R, 0, Math.PI*2); ctx.fill(); ctx.stroke();
+  const k = (R-8)/60;
+  const tx = x => mx + x*k, tz = z => my + z*k;
+  for(const zk of ['src','tgt']){
+    const z = M.zones[zk];
+    ctx.fillStyle = zk==='tgt' ? 'rgba(90,230,140,.3)' : 'rgba(80,150,255,.3)';
+    ctx.fillRect(tx(z.x1), tz(z.z1), (z.x2-z.x1)*k, (z.z2-z.z1)*k);
+  }
+  const u = jibDir();
+  ctx.strokeStyle = M.colMain; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(mx,my); ctx.lineTo(tx(u.x*M.rMax), tz(u.z*M.rMax)); ctx.stroke();
+  ctx.strokeStyle = '#5c6470'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(mx,my); ctx.lineTo(tx(-u.x*M.Rcw), tz(-u.z*M.Rcw)); ctx.stroke();
+  ctx.fillStyle = '#6b7686';
+  ctx.beginPath(); ctx.arc(tx(-u.x*M.Rcw), tz(-u.z*M.Rcw), 4, 0, Math.PI*2); ctx.fill();
+  ctx.fillStyle = state.rope ? '#fff' : '#ffd76a';
+  ctx.beginPath(); ctx.arc(tx(load.x), tz(load.z), 4, 0, Math.PI*2); ctx.fill();
+  ctx.fillStyle = '#dfe6f0'; ctx.font = '10px sans-serif'; ctx.textAlign='center';
+  ctx.fillText('вид сверху', mx, my - R - 6);
+  ctx.restore();
+}
+
+function draw(){
+  computeCam();
+  drawBackground();
+  drawGround();
+  drawZones();
+  drawScenery();
+  drawCrane();
+  const sorted = [...cargos].sort((a,b)=>b.z-a.z);
+  for(const c of sorted) if(c.st !== 'carried' && c.st !== 'broken') drawCargo(c);
+  drawTrolleyAndRope();
+  drawShards();
+  drawTrail();
+  drawVectors();
+  drawCom();
+  drawMinimap();
+  if(state.mode === 'tipped'){
+    ctx.fillStyle = 'rgba(120,10,10,.35)';
+    ctx.fillRect(0,0,W,H);
+    ctx.fillStyle = '#ff6a5c';
+    ctx.font = 'bold 34px sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText('КРАН ОПРОКИНУЛСЯ', W/2, H/2 - 20);
+    ctx.font = '16px sans-serif';
+    ctx.fillText('Нажмите R или «Сброс сцены», чтобы восстановить', W/2, H/2 + 14);
+  }
+  updateHUD();
+}
+
+// ============================== HUD ==============================
+function updateHUD(){
+  const tens = state.Tn/1000;
+  const pct = params.strength>0 ? state.Tn/(params.strength*1000)*100 : 0;
+  const T = trolleyPos();
+  const dist = Math.hypot(load.x-T.x, load.y-T.y, load.z-T.z);
+  const ang = dist>0.01 ? Math.acos(clamp((T.y-load.y)/dist, -1, 1))*DEG : 0;
+  document.getElementById('tTens').textContent = tens.toFixed(0) + ' кН';
+  document.getElementById('tTensP').textContent = '(' + pct.toFixed(0) + '% прочности)';
+  document.getElementById('tTensP').style.color = pct>85 ? '#ff6a5c' : pct>60 ? '#ffb02e' : '#57d977';
+  document.getElementById('tAng').textContent = ang.toFixed(1) + '°';
+  document.getElementById('tRad').textContent = crane.r.toFixed(0) + ' м';
+  document.getElementById('tH').textContent = Math.max(0, load.y - groundAt(load.x, load.z)).toFixed(1) + ' м';
+  document.getElementById('tM').textContent = (effMass()/1000).toFixed(2) + ' т';
+  const st = document.getElementById('tSt');
+  st.textContent = state.margin.toFixed(0) + '%';
+  st.style.color = state.margin > 35 ? '#57d977' : state.margin > 12 ? '#ffb02e' : state.margin > 0 ? '#ff7d3a' : '#ff4a3a';
+  document.getElementById('tStBar').textContent = state.margin < 15 ? ' ⚠ ОПАСНО' : '';
+  document.getElementById('tStBar').style.color = '#ff7d3a';
+  document.getElementById('tWind').textContent = Math.hypot(wind.x, wind.z).toFixed(1) + ' м/с';
+  document.getElementById('tTime').textContent = state.slow ? '×0.15' : '×1';
+  document.getElementById('scoreV').textContent = state.score;
+  document.getElementById('placedV').textContent = state.placed;
+  const el = document.getElementById('status');
+  let txt = 'НОРМА', col = '#57d977';
+  if(rope.broken){ txt = 'ОБРЫВ ТРОСА'; col = '#ff4a3a'; }
+  else if(state.mode === 'tipping' || state.mode === 'tipped'){ txt = 'ОПРОКИДЫВАНИЕ'; col = '#ff4a3a'; }
+  else if(pct > 90){ txt = 'КРИТИЧЕСКАЯ НАГРУЗКА'; col = '#ff4a3a'; }
+  else if(state.margin < 12){ txt = 'МАЛЫЙ ЗАПАС УСТОЙЧИВОСТИ'; col = '#ff7d3a'; }
+  else if(pct > 70){ txt = 'ВЫСОКАЯ НАГРУЗКА'; col = '#ffb02e'; }
+  else if(ang > 12){ txt = 'СИЛЬНОЕ РАСКАЧИВАНИЕ'; col = '#ffb02e'; }
+  el.textContent = txt;
+  el.style.background = col + '33';
+  el.style.color = col;
+}
+
+function toast(msg, col){
+  const box = document.getElementById('toasts');
+  const d = document.createElement('div');
+  d.className = 'toast';
+  d.style.color = col || '#dfe6f0';
+  d.textContent = msg;
+  box.appendChild(d);
+  setTimeout(()=>{ d.style.transition='opacity .4s'; d.style.opacity='0'; }, 2600);
+  setTimeout(()=>{ d.remove(); }, 3100);
+  while(box.children.length > 4) box.firstChild.remove();
+}
+
+// ============================== ЦИКЛ ==============================
+let last = performance.now();
+function frame(now){
+  let dt = Math.min((now - last)/1000, 0.05);
+  last = now;
+  const ts = state.slow ? 0.15 : 1;
+  const sdt = dt*ts;
+  const n = 6;
+  for(let i=0;i<n;i++) step(sdt/n);
+  draw();
+  requestAnimationFrame(frame);
+}
+initPanel();
+buildScene('tower');
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
